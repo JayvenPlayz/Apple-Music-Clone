@@ -166,7 +166,6 @@ class _RootShellState extends State<RootShell> {
         backgroundColor: AppleColors.backgroundOf(context),
         child: Stack(
           children: [
-        children: [
             // Content runs edge to edge underneath the floating bar.
             Positioned.fill(
               child: TweenAnimationBuilder<double>(
@@ -234,7 +233,6 @@ class _RootShellState extends State<RootShell> {
             ),
           ],
           ],
-        ),
       ),
     );
   }
