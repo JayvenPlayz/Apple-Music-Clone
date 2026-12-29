@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       build_name:
-        description: Optional version name override (e.g. 1.0.1)
+        description: Optional version name override (e.g. 1.2.1)
         required: false
         type: string
       run_tests:
@@ -12,9 +12,22 @@ on:
         required: false
         type: boolean
         default: true
+      publish_release:
+        description: Attach the IPA to a GitHub Release
+        required: false
+        type: boolean
+        default: true
+      tag:
+        description: Release tag (e.g. v1.2.1) when publishing manually
+        required: false
+        type: string
+        default: v1.2.1
   push:
     tags:
       - 'v*'
+
+permissions:
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -30,7 +43,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Select Xcode
         run: |
@@ -79,8 +92,7 @@ jobs:
           cd ..
 
       # --no-codesign keeps this usable without an Apple Developer account.
-      # Signing happens later on the device (AltStore/SideStore/Sideloadly)
-      # or in a separate signed workflow.
+      # Sideload with AltStore, SideStore, or Sideloadly.
       - name: Build iOS app
         env:
           BUILD_NAME: ${{ inputs.build_name }}
@@ -92,11 +104,16 @@ jobs:
           flutter build ios "${args[@]}"
 
       - name: Package IPA
+        id: pkg
+        env:
+          BUILD_NAME: ${{ inputs.build_name }}
         run: |
           set -euo pipefail
           APP=build/ios/iphoneos/Runner.app
           test -d "$APP"
-          rm -rf Payload aria-unsigned.ipa
+          VERSION="${BUILD_NAME:-$(grep -m1 '^version:' pubspec.yaml | cut -d' ' -f2 | cut -d'+' -f1)}"
+          IPA="aria-${VERSION}-unsigned.ipa"
+          rm -rf Payload "$IPA"
           mkdir Payload
           cp -R "$APP" Payload/Runner.app
           # Fail loudly if the bundle is incomplete.
@@ -106,14 +123,32 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Payload/Runner.app/Info.plist
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Payload/Runner.app/Info.plist
           /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Payload/Runner.app/Info.plist
-          zip -qryX aria-unsigned.ipa Payload
-          unzip -l aria-unsigned.ipa | tail -n 3
-          ls -lh aria-unsigned.ipa
+          zip -qryX "$IPA" Payload
+          unzip -l "$IPA" | tail -n 3
+          ls -lh "$IPA"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "ipa_path=$IPA" >> "$GITHUB_OUTPUT"
 
-      - name: Upload IPA
-        uses: actions/upload-artifact@v4
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v7
         with:
-          name: aria-ipa-${{ github.run_number }}
-          path: aria-unsigned.ipa
+          name: aria-ipa-${{ steps.pkg.outputs.version }}-${{ github.run_number }}
+          path: ${{ steps.pkg.outputs.ipa_path }}
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish IPA to GitHub Release
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'workflow_dispatch' && inputs.publish_release && inputs.tag != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          IPA: ${{ steps.pkg.outputs.ipa_path }}
+          VERSION: ${{ steps.pkg.outputs.version }}
+        run: |
+          set -euo pipefail
+          if ! gh release upload "$TAG" "$IPA" --clobber; then
+            gh release create "$TAG" "$IPA" \
+              --title "ARIA $VERSION" \
+              --notes "Unsigned iOS IPA for AltStore, SideStore, or Sideloadly." \
+              || gh release upload "$TAG" "$IPA" --clobber
+          fi
