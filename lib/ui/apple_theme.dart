@@ -151,7 +151,7 @@ class AppleText {
 class AriaTheme {
   const AriaTheme._();
 
-  static const fontFamily = 'Helvetica';
+  static const String? fontFamily = 'null';
 
   static CupertinoThemeData light() => _build(Brightness.light);
   static CupertinoThemeData dark() => _build(Brightness.dark);
