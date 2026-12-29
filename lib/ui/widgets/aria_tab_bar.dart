@@ -5,12 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../apple_theme.dart';
 
-/// Apple Music's floating tab bar.
-///
-/// Every tab shows its glyph *and* its label, laid out inside one translucent
-/// capsule that hovers above the home indicator. The selected item is tinted
-/// with the brand colour instead of being filled, which is how the current
-/// Apple Music renders it.
+/// Apple Music–style floating Liquid Glass tab bar with a sliding active pill.
 class AriaTabBar extends StatelessWidget {
   const AriaTabBar({
     super.key,
@@ -54,47 +49,120 @@ class AriaTabBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final active = AppleColors.brandOf(context);
-    // Idle labels sit on a translucent capsule above busy artwork, so they use
-    // a stronger tint than plain secondaryLabel to stay legible.
-    final idle = context.isDark
-        ? const Color(0xFFE8E8ED).withValues(alpha: 0.82)
-        : const Color(0xFF2C2C33).withValues(alpha: 0.78);
     final dark = context.isDark;
+    final idle = dark
+        ? const Color(0xFFE8E8ED).withValues(alpha: 0.78)
+        : const Color(0xFF2C2C33).withValues(alpha: 0.76);
+    final clampedIndex = currentIndex.clamp(0, items.length - 1);
+    final alignX = items.length <= 1
+        ? 0.0
+        : -1.0 + (2.0 * clampedIndex / (items.length - 1));
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 2, 14, 6),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(30),
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 30, sigmaY: 30),
-          child: Container(
-            height: 62,
-            decoration: BoxDecoration(
-              color: dark
-                  ? const Color(0xFF16161A).withValues(alpha: 0.68)
-                  : const Color(0xFFFAFAFC).withValues(alpha: 0.7),
-              borderRadius: BorderRadius.circular(30),
-              border: Border.all(
-                color: dark ? const Color(0x1FFFFFFF) : const Color(0x14000000),
-              ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(32),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF000000).withValues(alpha: dark ? 0.42 : 0.14),
+              blurRadius: 28,
+              offset: const Offset(0, 12),
             ),
-            child: Row(
-              children: [
-                for (var i = 0; i < items.length; i++)
-                  Expanded(
-                    child: _TabSlot(
-                      item: items[i],
-                      selected: i == currentIndex,
-                      activeColor: active,
-                      idleColor: idle,
-                      onTap: () {
-                        if (i == currentIndex) return;
-                        HapticFeedback.selectionClick();
-                        onSelect(i);
-                      },
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(32),
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(sigmaX: 38, sigmaY: 38),
+            child: Container(
+              height: 64,
+              decoration: BoxDecoration(
+                color: dark
+                    ? const Color(0xFF1A1A20).withValues(alpha: 0.58)
+                    : const Color(0xFFFFFFFF).withValues(alpha: 0.68),
+                borderRadius: BorderRadius.circular(32),
+                border: Border.all(
+                  width: 0.8,
+                  color: dark
+                      ? const Color(0x38FFFFFF)
+                      : const Color(0x22000000),
+                ),
+              ),
+              child: Stack(
+                children: [
+                  // Specular diagonal glass sheen.
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(32),
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              const Color(0xFFFFFFFF)
+                                  .withValues(alpha: dark ? 0.14 : 0.55),
+                              const Color(0xFFFFFFFF).withValues(alpha: 0.02),
+                              const Color(0xFF000000)
+                                  .withValues(alpha: dark ? 0.18 : 0.03),
+                            ],
+                            stops: const [0.0, 0.45, 1.0],
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-              ],
+                  // Sliding glass selection pill.
+                  Positioned.fill(
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: AnimatedAlign(
+                        duration: const Duration(milliseconds: 360),
+                        curve: Curves.easeOutBack,
+                        alignment: Alignment(alignX, 0),
+                        child: FractionallySizedBox(
+                          widthFactor: 1 / items.length,
+                          heightFactor: 1,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(28),
+                              color: dark
+                                  ? const Color(0xFFFFFFFF)
+                                      .withValues(alpha: 0.12)
+                                  : const Color(0xFF000000)
+                                      .withValues(alpha: 0.07),
+                              border: Border.all(
+                                width: 0.6,
+                                color: const Color(0xFFFFFFFF)
+                                    .withValues(alpha: dark ? 0.18 : 0.6),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      for (var i = 0; i < items.length; i++)
+                        Expanded(
+                          child: _TabSlot(
+                            item: items[i],
+                            selected: i == currentIndex,
+                            activeColor: active,
+                            idleColor: idle,
+                            onTap: () {
+                              if (i == currentIndex) return;
+                              HapticFeedback.selectionClick();
+                              onSelect(i);
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -129,17 +197,29 @@ class _TabSlot extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(selected ? item.activeIcon : item.icon, size: 23, color: tint),
+            AnimatedScale(
+              scale: selected ? 1.12 : 1.0,
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutBack,
+              child: Icon(
+                selected ? item.activeIcon : item.icon,
+                size: 22,
+                color: tint,
+              ),
+            ),
             const SizedBox(height: 3),
-            Text(
-              item.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            AnimatedDefaultTextStyle(
+              duration: const Duration(milliseconds: 200),
               style: TextStyle(
                 fontSize: 10,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                 letterSpacing: -0.1,
                 color: tint,
+              ),
+              child: Text(
+                item.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
           ],
