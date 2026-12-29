@@ -166,20 +166,34 @@ class _RootShellState extends State<RootShell> {
         backgroundColor: AppleColors.backgroundOf(context),
         child: Stack(
           children: [
+        children: [
             // Content runs edge to edge underneath the floating bar.
             Positioned.fill(
-              child: IndexedStack(
-                index: _index,
-                children: [
-                  for (var i = 0; i < screens.length; i++)
-                    Navigator(
-                      key: _navigators[i],
-                      onGenerateRoute: (settings) => CupertinoPageRoute<void>(
-                        settings: settings,
-                        builder: (_) => screens[i],
+              child: TweenAnimationBuilder<double>(
+                key: ValueKey(_index),
+                tween: Tween(begin: 0.0, end: 1.0),
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+                builder: (context, value, child) => Opacity(
+                  opacity: 0.72 + (0.28 * value),
+                  child: Transform.translate(
+                    offset: Offset(0, 8 * (1 - value)),
+                    child: child,
+                  ),
+                ),
+                child: IndexedStack(
+                  index: _index,
+                  children: [
+                    for (var i = 0; i < screens.length; i++)
+                      Navigator(
+                        key: _navigators[i],
+                        onGenerateRoute: (settings) => CupertinoPageRoute<void>(
+                          settings: settings,
+                          builder: (_) => screens[i],
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
             Positioned(
@@ -191,8 +205,25 @@ class _RootShellState extends State<RootShell> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (playing)
-                      MiniPlayer(onOpen: _openNowPlaying, bottomInset: 0),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 300),
+                      switchInCurve: Curves.easeOutBack,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, anim) => SlideTransition(
+                        position: Tween<Offset>(
+                          begin: const Offset(0, 0.35),
+                          end: Offset.zero,
+                        ).animate(anim),
+                        child: FadeTransition(opacity: anim, child: child),
+                      ),
+                      child: playing
+                          ? MiniPlayer(
+                              key: const ValueKey('mini-player'),
+                              onOpen: _openNowPlaying,
+                              bottomInset: 0,
+                            )
+                          : const SizedBox.shrink(key: ValueKey('no-player')),
+                    ),
                     AriaTabBar(
                       currentIndex: _index,
                       onSelect: (i) => setState(() => _index = i),
@@ -201,6 +232,7 @@ class _RootShellState extends State<RootShell> {
                 ),
               ),
             ),
+          ],
           ],
         ),
       ),
